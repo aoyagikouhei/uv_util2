@@ -48,14 +48,30 @@ module UvUtil2
           # シグナルをキャッチしたら直ちに終了する
           return if e.is_a?(SignalException)
 
+          # 元の例外を先にログに残す（メール送信が失敗しても原因を追えるようにする）
+          safe_log(e)
+
           # エラーが起きたら一定期間ごとにメールを送信する
-          error_ts = @mailer.process_error(e, error_ts, subject: "base_execute") if @mailer
-          @logger.warn(e) if @logger
+          # 送信に失敗しても例外を外に出さない（rescue 節の中で例外が出るとプロセスやスレッドが終了するため）
+          begin
+            error_ts = @mailer.process_error(e, error_ts, subject: "base_execute") if @mailer
+          rescue StandardError => mail_error
+            safe_log(mail_error)
+            # 送信に失敗した場合も、一定期間は再送しない
+            error_ts = Time.now
+          end
 
           # 一定期間スリープする
           sleep error_sleep_second if !error_sleep_second.nil? && error_sleep_second > 0
         end
       end
+    end
+
+    # ログ出力の失敗で処理が止まらないようにする
+    def safe_log(e)
+      @logger.warn(e) if @logger
+    rescue StandardError
+      nil
     end
 
     def execute
